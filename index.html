@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>PT Gym Equipment Reservations</title>
+<style>
+  :root {
+    --red: #c0392b; --red-light: #fbeae8;
+    --blue: #2563a8; --blue-light: #e6eef8;
+    --mine: #e8f5e9; --mine-border: #2e7d32;
+    --text: #222; --muted: #666; --line: #d6d6d6; --bg: #f6f6f4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  #clock { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+  .namerow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text] { font-size: 16px; padding: 8px 10px; border: 1px solid #bbb; border-radius: 6px; min-width: 200px; }
+  button { font: inherit; cursor: pointer; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #999; background: #fff; font-size: 15px; }
+  .btn.primary { background: #333; color: #fff; border-color: #333; }
+  #notice { display: none; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; background: #fff8e1; border: 1px solid #e0c060; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; min-width: 1150px; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 1px solid var(--line); text-align: center; padding: 0; }
+  thead th { font-size: 14px; padding: 8px 4px; background: #fafafa; }
+  th.label { width: 170px; text-align: left; padding: 8px 10px; font-size: 14px; }
+  th.label.red { background: var(--red-light); color: var(--red); border-left: 6px solid var(--red); }
+  th.label.blue { background: var(--blue-light); color: var(--blue); border-left: 6px solid var(--blue); }
+  .gap { width: 28px; border: 0 !important; background: #fff !important; }
+  th.period { font-size: 15px; background: #eee; }
+  th.gymhead { text-align: left; padding: 6px 10px; font-size: 15px; color: #fff; }
+  th.gymhead.red { background: var(--red); }
+  th.gymhead.blue { background: var(--blue); }
+  td button.slot { width: 100%; min-height: 48px; border: 0; background: #fff; font-size: 13px; padding: 4px 2px; word-break: break-word; }
+  td button.slot.open { color: #aaa; }
+  td button.slot.open:hover { background: #f0f0f0; color: var(--text); }
+  td button.slot.taken { background: #eee; color: #444; cursor: default; }
+  td button.slot.mine { background: var(--mine); color: var(--mine-border); font-weight: 600; outline: 2px solid var(--mine-border); outline-offset: -2px; }
+  .foot { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  #lockScreen { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #lockScreen .card { width: 320px; text-align: center; }
+  #lockError { color: var(--red); font-size: 14px; min-height: 20px; margin-top: 8px; }
+  body.locked header, body.locked .wrap { display: none; }
+</style>
+</head>
+<body class="locked">
+<div id="lockScreen">
+  <div class="card">
+    <h2>PT Gym Equipment</h2>
+    <p style="margin:0 0 12px">Enter the site password.</p>
+    <div class="namerow" style="justify-content:center">
+      <input type="password" id="pwInput" style="font-size:16px;padding:8px 10px;border:1px solid #bbb;border-radius:6px;width:160px" autocomplete="off">
+      <button class="btn primary" id="pwBtn">Enter</button>
+    </div>
+    <div id="lockError"></div>
+  </div>
+</div>
+<header>
+  <div>
+    <h1>PT Gym Equipment Reservations</h1>
+    <div class="sub" id="today"></div>
+  </div>
+  <div id="clock"></div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <div id="nameEntry">
+      <label for="nameInput"><strong>Your name</strong> (first name and last initial, like John D)</label>
+      <div class="namerow" style="margin-top:8px">
+        <input type="text" id="nameInput" maxlength="30" placeholder="John D" autocomplete="off">
+        <button class="btn primary" id="nameSave">Use this name</button>
+      </div>
+    </div>
+    <div id="nameShown" style="display:none" class="namerow">
+      <span>Reserving as <strong id="meName"></strong></span>
+      <button class="btn" id="nameChange">Change name</button>
+    </div>
+  </div>
+
+  <div id="notice"></div>
+
+  <div class="card">
+    <div class="scroll"><table id="grid"></table></div>
+  </div>
+
+  <details class="card" id="logBox">
+    <summary style="cursor:pointer;font-weight:600">Activity log (<span id="logCount">0</span>)</summary>
+    <div id="logList" style="margin-top:10px;font-size:14px;line-height:1.6"></div>
+  </details>
+
+  <p class="foot">
+    Each box is a 30 minute block starting at the time shown. Click an open box to reserve it. Click your own reservation to cancel it.<br>
+    All reservations and the activity log clear automatically at midnight.<br>
+    <em>Sample version: reservations are saved on this device only. The shared version will save them online for everyone.</em>
+  </p>
+</div>
+
+<script>
+(function () {
+  // Equipment list. To add or remove equipment, edit this list.
+  // Each line is: [name, how many]. Items with more than one get numbered.
+  var GYMS = [
+    { gym: "red", title: "Red Gym", items: [
+      ["Hi-Lo Table", 5],
+      ["Small Mat Table", 1],
+      ["Large Mat Table", 1],
+      ["Parallel Bars", 3],
+      ["Ballet Bar", 1],
+      ["Standing Frame", 4],
+      ["Omnistand", 1],
+      ["LiteGait Ground", 1],
+      ["LiteGait Treadmill", 1],
+      ["UEU / Spider Cage", 1],
+      ["IsaWall", 2],
+      ["Smith Machine", 1],
+      ["Fitness Trainer", 1],
+      ["Ski Ergometer", 1]
+    ]},
+    { gym: "blue", title: "Blue Gym", items: [
+      ["Hi-Lo Table", 2],
+      ["Small Mat Table", 1],
+      ["Parallel Bars", 2],
+      ["Omnistand", 1],
+      ["UEU / Spider Cage", 1],
+      ["IsaWall", 1],
+      ["NuStep", 1]
+    ]}
+  ];
+  GYMS.forEach(function (g) {
+    g.equip = [];
+    g.items.forEach(function (it) {
+      for (var n = 1; n <= it[1]; n++) {
+        var name = it[1] > 1 ? it[0] + " " + n : it[0];
+        g.equip.push({ id: g.gym + "-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: name, gym: g.gym, full: g.title + " " + name });
+      }
+    });
+  });
+  var STORE_KEY = "ptgym-sample-v4";
+  var NAME_KEY = "ptgym-sample-name";
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function fmt(mins) {
+    var h = Math.floor(mins / 60), m = mins % 60;
+    var h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + ":" + pad(m) + " " + (h >= 12 ? "PM" : "AM");
+  }
+  function makeSlots(startHour, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var mins = startHour * 60 + i * 30;
+      out.push({ key: pad(Math.floor(mins / 60)) + pad(mins % 60), label: fmt(mins), full: fmt(mins) + " to " + fmt(mins + 30) });
+    }
+    return out;
+  }
+  var PERIODS = {
+    am: { slots: makeSlots(9, 6), title: "Morning (9:00 AM to 12:00 PM)" },
+    pm: { slots: makeSlots(13, 6), title: "Afternoon (1:00 PM to 4:00 PM)" }
+  };
+  var RESET_HOUR = 0, RESET_MINUTE = 0;   // daily reset time (0:00 = midnight)
+
+  // ---------- storage ----------
+  function readState() {
+    try { var s = JSON.parse(localStorage.getItem(STORE_KEY)); if (s && s.res) { if (!s.log) s.log = []; return s; } } catch (e) {}
+    var now = Date.now();
+    return { res: {}, log: [], lastReset: now };
+  }
+  function writeState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {} }
+  function readName() { try { return localStorage.getItem(NAME_KEY) || ""; } catch (e) { return ""; } }
+  function writeName(n) { try { localStorage.setItem(NAME_KEY, n); } catch (e) {} }
+
+  var state = readState();
+  var me = readName();
+
+  // ---------- automatic resets ----------
+  function lastResetTime(now, h, m) {
+    var d = new Date(now.getTime());
+    d.setHours(h, m, 0, 0);
+    if (d > now) d.setDate(d.getDate() - 1);
+    return d.getTime();
+  }
+  function applyResets() {
+    var now = new Date();
+    if (!(state.lastReset >= lastResetTime(now, RESET_HOUR, RESET_MINUTE))) {
+      state.res = {}; state.log = []; state.lastReset = now.getTime();
+      writeState();
+      return true;
+    }
+    return false;
+  }
+  function addLog(action, k, desc) {
+    state.log.push({ t: Date.now(), action: action, name: me, desc: desc, p: k.split("|")[0] });
+  }
+  function renderLog() {
+    var list = document.getElementById("logList");
+    list.innerHTML = "";
+    document.getElementById("logCount").textContent = state.log.length;
+    if (!state.log.length) { list.textContent = "Nothing yet."; return; }
+    state.log.slice().reverse().forEach(function (entry) {
+      var row = document.createElement("div");
+      var time = new Date(entry.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      row.textContent = time + ": " + entry.name + " " + entry.action + " " + entry.desc;
+      if (entry.action === "cancelled") row.style.color = "#a33";
+      list.appendChild(row);
+    });
+  }
+
+  // ---------- helpers ----------
+  function same(a, b) { return a.trim().toLowerCase() === b.trim().toLowerCase(); }
+  var noticeTimer;
+  function notice(msg) {
+    var n = document.getElementById("notice");
+    n.textContent = msg; n.style.display = "block";
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { n.style.display = "none"; }, 4000);
+  }
+
+  // ---------- clock (uses the device's clock, so daylight saving time is handled automatically) ----------
+  function tick() {
+    var now = new Date();
+    document.getElementById("clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    document.getElementById("today").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    document.getElementById("nameEntry").style.display = me ? "none" : "block";
+    document.getElementById("nameShown").style.display = me ? "flex" : "none";
+    document.getElementById("meName").textContent = me;
+
+    var order = ["am", "pm"];
+    var table = document.getElementById("grid");
+    table.innerHTML = "";
+
+    function gap(tag) { var c = document.createElement(tag); c.className = "gap"; return c; }
+
+    var thead = document.createElement("thead");
+    var r1 = document.createElement("tr"), r2 = document.createElement("tr");
+    var corner = document.createElement("th"); corner.className = "label"; corner.rowSpan = 2; corner.textContent = "Equipment";
+    r1.appendChild(corner);
+    order.forEach(function (p, i) {
+      if (i > 0) { r1.appendChild(gap("th")); r2.appendChild(gap("th")); }
+      var ph = document.createElement("th"); ph.className = "period"; ph.colSpan = PERIODS[p].slots.length; ph.textContent = PERIODS[p].title;
+      r1.appendChild(ph);
+      PERIODS[p].slots.forEach(function (s) { var th = document.createElement("th"); th.textContent = s.label; r2.appendChild(th); });
+    });
+    thead.appendChild(r1); thead.appendChild(r2); table.appendChild(thead);
+
+    var tbody = document.createElement("tbody");
+    GYMS.forEach(function (g) {
+      var gr = document.createElement("tr");
+      var gl = document.createElement("th"); gl.className = "gymhead " + g.gym; gl.textContent = g.title; gr.appendChild(gl);
+      order.forEach(function (p, i) {
+        if (i > 0) gr.appendChild(gap("td"));
+        var gh = document.createElement("th"); gh.className = "gymhead " + g.gym; gh.colSpan = PERIODS[p].slots.length; gr.appendChild(gh);
+      });
+      tbody.appendChild(gr);
+      g.equip.forEach(function (e) {
+        var tr = document.createElement("tr");
+        var lab = document.createElement("th"); lab.className = "label " + e.gym; lab.textContent = e.name;
+        tr.appendChild(lab);
+        order.forEach(function (p, i) {
+          if (i > 0) tr.appendChild(gap("td"));
+          addCells(tr, p, e);
+        });
+        tbody.appendChild(tr);
+      });
+    });
+    table.appendChild(tbody);
+
+    function addCells(tr, p, e) {
+        PERIODS[p].slots.forEach(function (s) {
+          var k = p + "|" + s.key + "|" + e.id, owner = state.res[k];
+          var td = document.createElement("td"), b = document.createElement("button");
+          b.className = "slot";
+          if (!owner) {
+            b.textContent = "Open"; b.className += " open";
+            b.title = "Reserve " + e.full + ", " + s.full;
+          } else if (me && same(owner, me)) {
+            b.textContent = owner; b.className += " mine";
+            b.title = "Click to cancel your reservation";
+          } else {
+            b.textContent = owner; b.className += " taken";
+            b.title = "Reserved by " + owner;
+          }
+          b.addEventListener("click", function () { onSlot(k, e.full + ", " + s.full); });
+          td.appendChild(b); tr.appendChild(td);
+        });
+    }
+    renderLog();
+  }
+
+  // ---------- click to reserve, click again to cancel ----------
+  function onSlot(k, desc) {
+    state = readState();   // get the latest before changing anything
+    applyResets();
+    var owner = state.res[k];
+    if (!me) { notice("Enter your name first."); document.getElementById("nameInput").focus(); return; }
+    if (!owner) {
+      state.res[k] = me; addLog("reserved", k, desc); writeState(); notice("Reserved: " + desc + ".");
+    } else if (same(owner, me)) {
+      delete state.res[k]; addLog("cancelled", k, desc); writeState(); notice("Cancelled: " + desc + ".");
+    } else {
+      notice(desc + " is reserved by " + owner + ".");
+    }
+    render();
+  }
+
+  function saveName() {
+    var v = document.getElementById("nameInput").value.replace(/\s+/g, " ").trim();
+    if (!v) { notice("Please type your name."); return; }
+    me = v; writeName(me); render();
+  }
+  document.getElementById("nameSave").addEventListener("click", saveName);
+  document.getElementById("nameInput").addEventListener("keydown", function (e) { if (e.key === "Enter") saveName(); });
+  document.getElementById("nameChange").addEventListener("click", function () {
+    me = ""; writeName(""); render(); document.getElementById("nameInput").focus();
+  });
+
+  // Keep other open tabs in sync, and check the reset times every 30 seconds.
+  window.addEventListener("storage", function (e) { if (e.key === STORE_KEY) { state = readState(); render(); } });
+  setInterval(function () { state = readState(); if (applyResets()) render(); }, 30000);
+  setInterval(tick, 1000);
+
+  // ---------- site password (temporary, until real logins are added) ----------
+  var SITE_PASSWORD = "123";
+  var UNLOCK_KEY = "ptgym-sample-unlocked";
+  function isUnlocked() { try { return localStorage.getItem(UNLOCK_KEY) === "yes"; } catch (e) { return false; } }
+  function showLock(locked) {
+    document.body.className = locked ? "locked" : "";
+    document.getElementById("lockScreen").style.display = locked ? "flex" : "none";
+    if (locked) { document.getElementById("pwInput").value = ""; document.getElementById("pwInput").focus(); }
+  }
+  function tryUnlock() {
+    if (document.getElementById("pwInput").value === SITE_PASSWORD) {
+      try { localStorage.setItem(UNLOCK_KEY, "yes"); } catch (e) {}
+      document.getElementById("lockError").textContent = "";
+      showLock(false);
+    } else {
+      document.getElementById("lockError").textContent = "Incorrect password.";
+    }
+  }
+  document.getElementById("pwBtn").addEventListener("click", tryUnlock);
+  document.getElementById("pwInput").addEventListener("keydown", function (e) { if (e.key === "Enter") tryUnlock(); });
+
+  tick();
+  applyResets();
+  render();
+  showLock(!isUnlocked());
+})();
+</script>
+</body>
+</html>
