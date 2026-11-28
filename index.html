@@ -94,18 +94,12 @@
   </div>
 </div>
 
-<!-- Choose a display name (first sign in, or Change name) -->
+<!-- Account has no name yet (only an admin can set it) -->
 <div class="screen" id="nameScreen">
   <div class="card">
-    <h2>Your name</h2>
-    <div class="sub">This is what shows on your reservations. First name and last initial, like John D.</div>
-    <label for="nameInput">Name</label>
-    <input type="text" id="nameInput" maxlength="30" autocomplete="off">
-    <div class="row" style="margin-top:14px">
-      <button class="btn primary" id="nameSaveBtn">Save</button>
-      <button class="btn" id="nameCancelBtn">Cancel</button>
-    </div>
-    <div class="err" id="nameMsg"></div>
+    <h2>Almost ready</h2>
+    <p>Your account doesn't have a name yet. Ask an admin to set it, then sign in again.</p>
+    <button class="btn" id="nameSignOutBtn">Sign out</button>
   </div>
 </div>
 
@@ -121,7 +115,6 @@
   <div class="card row" style="justify-content:space-between">
     <span>Signed in as <strong id="meName"></strong> <span id="adminTag" class="sub"></span></span>
     <span class="row">
-      <button class="btn" id="changeNameBtn">Change name</button>
       <button class="btn" id="changePwBtn">Change password</button>
       <button class="btn" id="signOutBtn">Sign out</button>
     </span>
@@ -144,6 +137,13 @@
   <details class="card">
     <summary style="cursor:pointer;font-weight:600">Activity log (<span id="logCount">0</span>)</summary>
     <div id="logList" style="margin-top:10px;font-size:14px;line-height:1.6"></div>
+  </details>
+
+  <details class="card" id="accountsBox" style="display:none">
+    <summary style="cursor:pointer;font-weight:600">Manage accounts (admins only)</summary>
+    <p class="sub" style="margin:10px 0">Each account's name is what shows on its reservations. Only admins can set or change names.
+      To add a person: in Supabase, go to Authentication, then Users, then Add user. Then set their name here.</p>
+    <div id="accountsList" style="font-size:14px"></div>
   </details>
 
   <p class="foot">
@@ -278,18 +278,42 @@
     });
   });
 
-  // ---------- display name ----------
-  $("changeNameBtn").addEventListener("click", function () { $("nameInput").value = profile ? profile.display_name : ""; setMsg("nameMsg", ""); showScreen("nameScreen"); });
-  $("nameCancelBtn").addEventListener("click", function () { if (profile && profile.display_name) showScreen(null); });
-  $("nameInput").addEventListener("keydown", function (e) { if (e.key === "Enter") saveName(); });
-  $("nameSaveBtn").addEventListener("click", saveName);
-  function saveName() {
-    var v = $("nameInput").value.replace(/\s+/g, " ").trim();
-    if (!v) { setMsg("nameMsg", "Please type your name."); return; }
-    sb.from("profiles").update({ display_name: v }).eq("id", user.id).then(function (r) {
-      if (r.error) { setMsg("nameMsg", friendly(r.error)); return; }
-      profile.display_name = v;
-      showScreen(null); render();
+  // ---------- account names (admins only) ----------
+  $("nameSignOutBtn").addEventListener("click", function () { sb.auth.signOut(); });
+  function loadAccounts() {
+    if (!profile || !profile.is_admin) { $("accountsBox").style.display = "none"; return; }
+    $("accountsBox").style.display = "block";
+    sb.rpc("list_accounts").then(function (r) {
+      var list = $("accountsList");
+      list.innerHTML = "";
+      if (r.error) { list.textContent = "Couldn't load accounts: " + friendly(r.error); return; }
+      r.data.forEach(function (a) {
+        var row = document.createElement("div");
+        row.className = "row"; row.style.marginBottom = "8px";
+        var email = document.createElement("span");
+        email.style.minWidth = "240px";
+        email.textContent = a.email + (a.is_admin ? " (admin)" : "");
+        var input = document.createElement("input");
+        input.type = "text"; input.maxLength = 30; input.value = a.display_name; input.placeholder = "Name, like John D";
+        input.style.width = "200px";
+        var btn = document.createElement("button");
+        btn.className = "btn"; btn.textContent = "Save name";
+        var msg = document.createElement("span"); msg.className = "sub";
+        btn.addEventListener("click", function () {
+          var v = input.value.replace(/\s+/g, " ").trim();
+          if (!v) { msg.textContent = "Type a name first."; return; }
+          sb.from("profiles").update({ display_name: v }).eq("id", a.id).select().then(function (u) {
+            if (u.error) msg.textContent = u.error.code === "23505" ? "Another account already uses that name." : friendly(u.error);
+            else if (!u.data || !u.data.length) msg.textContent = "Not saved.";
+            else {
+              msg.textContent = "Saved.";
+              if (a.id === user.id) { profile.display_name = v; render(); }
+            }
+          });
+        });
+        row.appendChild(email); row.appendChild(input); row.appendChild(btn); row.appendChild(msg);
+        list.appendChild(row);
+      });
     });
   }
 
@@ -300,10 +324,12 @@
     sb.from("profiles").select("display_name, is_admin").eq("id", user.id).single().then(function (r) {
       profile = r.data || { display_name: "", is_admin: false };
       $("adminTag").textContent = profile.is_admin ? "(admin)" : "";
-      if (!profile.display_name) { $("nameInput").value = ""; $("nameCancelBtn").style.display = "none"; showScreen("nameScreen"); }
-      else { $("nameCancelBtn").style.display = ""; showScreen(null); }
+      if (!profile.display_name && !profile.is_admin) { showScreen("nameScreen"); return; }
+      showScreen(null);
+      if (!profile.display_name) { $("accountsBox").open = true; notice("Set your own name in Manage accounts at the bottom of the page before reserving."); }
       startLive();
       loadData();
+      loadAccounts();
     });
   }
 
