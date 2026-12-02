@@ -49,6 +49,11 @@
   td button.slot.taken { background: #eee; color: #444; cursor: default; }
   td button.slot.taken.admin { cursor: pointer; }
   td button.slot.mine { background: var(--mine); color: var(--mine-border); font-weight: 600; outline: 2px solid var(--mine-border); outline-offset: -2px; }
+  td button.slot.locked { background: #e9e9e9; color: #888; cursor: not-allowed; }
+  th.period .status { font-size: 12px; font-weight: 600; margin-top: 2px; }
+  th.period.open { background: #e3f1e4; }
+  th.period.open .status { color: var(--mine-border); }
+  th.period.before .status, th.period.locked .status { color: #777; }
   td button.slot.picked { outline: 2px solid var(--red); outline-offset: -2px; }
   .foot { color: var(--muted); font-size: 13px; line-height: 1.5; }
   .screen { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
@@ -148,6 +153,7 @@
 
   <p class="foot">
     Each box is a 30 minute block starting at the time shown. Click an open box to reserve it. Click your own reservation to cancel it.<br>
+    Morning slots open at 8:30 AM and lock at 12:00 PM. Afternoon slots open at 12:00 PM and lock at 4:00 PM.<br>
     Everyone sees the same table, and it updates live. Reservations and the activity log clear at midnight.
   </p>
 </div>
@@ -195,9 +201,29 @@
     return out;
   }
   var PERIODS = [
-    { slots: makeSlots(9, 6), title: "Morning (9:00 AM to 12:00 PM)" },
-    { slots: makeSlots(13, 6), title: "Afternoon (1:00 PM to 4:00 PM)" }
+    { slots: makeSlots(9, 6), title: "Morning (9:00 AM to 12:00 PM)", opens: 8 * 60 + 30, locks: 12 * 60 },
+    { slots: makeSlots(13, 6), title: "Afternoon (1:00 PM to 4:00 PM)", opens: 12 * 60, locks: 16 * 60 }
   ];
+  PERIODS.forEach(function (p) { p.slots.forEach(function (s) { s.period = p; }); });
+
+  // Minutes since midnight, clinic time. The database enforces the same windows.
+  function clinicMinutes() {
+    var parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date());
+    var h = 0, m = 0;
+    parts.forEach(function (x) { if (x.type === "hour") h = +x.value; if (x.type === "minute") m = +x.value; });
+    return h * 60 + m;
+  }
+  function periodState(p) {
+    var t = clinicMinutes();
+    return t < p.opens ? "before" : t < p.locks ? "open" : "locked";
+  }
+  function periodStatusText(p) {
+    var st = periodState(p);
+    if (st === "before") return "Opens at " + fmt(p.opens);
+    if (st === "open") return "Open until " + fmt(p.locks);
+    return "Locked";
+  }
+  var lastStates = "";
 
   // The clinic's calendar day, so midnight is always midnight in Michigan.
   function clinicToday() {
@@ -239,6 +265,12 @@
     $("today").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
     var d = clinicToday();
     if (d !== day) { day = d; picked = null; loadData(); }
+    var states = PERIODS.map(periodState).join();
+    if (states !== lastStates) {
+      lastStates = states;
+      if (picked && periodState(picked.period) !== "open") closeAdminBar();
+      render();
+    }
   }
 
   // ---------- signing in and out ----------
@@ -385,7 +417,9 @@
     r1.appendChild(corner);
     PERIODS.forEach(function (p, i) {
       if (i > 0) { r1.appendChild(gap("th")); r2.appendChild(gap("th")); }
-      var ph = document.createElement("th"); ph.className = "period"; ph.colSpan = p.slots.length; ph.textContent = p.title;
+      var ph = document.createElement("th"); ph.className = "period " + periodState(p); ph.colSpan = p.slots.length;
+      ph.textContent = p.title;
+      var st = document.createElement("div"); st.className = "status"; st.textContent = periodStatusText(p); ph.appendChild(st);
       r1.appendChild(ph);
       p.slots.forEach(function (s) { var th = document.createElement("th"); th.textContent = s.label; r2.appendChild(th); });
     });
@@ -419,11 +453,19 @@
     var key = s.key + "|" + e.id, row = res[key], label = e.full + ", " + s.full;
     var td = document.createElement("td"), b = document.createElement("button");
     b.className = "slot";
+    if (periodState(s.period) !== "open") {
+      b.textContent = row ? row.name : "";
+      b.className += " locked";
+      b.disabled = true;
+      b.title = periodStatusText(s.period);
+      td.appendChild(b);
+      return td;
+    }
     if (!row) { b.textContent = "Open"; b.className += " open"; b.title = "Reserve " + label; }
     else if (row.user_id === user.id) { b.textContent = row.name; b.className += " mine"; b.title = "Click to cancel your reservation"; }
     else { b.textContent = row.name; b.className += " taken" + (profile.is_admin ? " admin" : ""); b.title = "Reserved by " + row.name; }
     if (picked && picked.key === key) b.className += " picked";
-    b.addEventListener("click", function () { onSlot(key, s.key, e.id, label); });
+    b.addEventListener("click", function () { onSlot(key, s, e.id, label); });
     td.appendChild(b);
     return td;
   }
@@ -446,12 +488,13 @@
   }
 
   // ---------- clicking a box ----------
-  function onSlot(key, slotKey, equipId, label) {
+  function onSlot(key, slot, equipId, label) {
     if (busy) return;
+    if (periodState(slot.period) !== "open") { notice("That section is " + periodStatusText(slot.period).toLowerCase() + "."); render(); return; }
     var row = res[key];
     if (!row) {
       busy = true;
-      sb.from("reservations").insert({ slot_key: slotKey, equip_id: equipId, label: label }).then(function (r) {
+      sb.from("reservations").insert({ slot_key: slot.key, equip_id: equipId, label: label }).then(function (r) {
         busy = false;
         if (r.error) {
           if (r.error.code === "23505") notice("Someone just reserved that one.");
@@ -462,7 +505,7 @@
     } else if (row.user_id === user.id) {
       cancel(row, "Cancelled: " + label + ".");
     } else if (profile.is_admin) {
-      picked = { key: key, row: row };
+      picked = { key: key, row: row, period: slot.period };
       $("adminText").textContent = row.name + " has " + label + ".";
       $("adminBar").style.display = "block";
       render();
